@@ -5,7 +5,7 @@ export var pathwaysDict = {
         nextNodeA: "welcome"
     },
     welcome: {
-        text: "Hi!",
+        text: "               ... Hi!",
         option1: "Who's this?",
         nextNodeA: "welcome2"
     },
@@ -161,3 +161,7 @@ export var pathwaysDict = {
         ending: true
     }
 };
+
+export function setPathway(newValue) {
+  pathwaysDict = newValue;
+}

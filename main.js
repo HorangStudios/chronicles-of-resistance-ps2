@@ -1,18 +1,43 @@
 //font and controls
-const font = new Font("default");
+const font = new Font("assets/lost_castedral.otf");
 const pad = Pads.get(0);
 font.scale = 0.75;
 Screen.setParam(Screen.DEPTH_TEST_ENABLE, false);
 
-//import assets
-import { pathwaysDict } from "./assets/pathways.js";
-import { randomEvents } from "./assets/randomEvents.js";
+//main campaign
+import { pathwaysDict, setPathway } from "./assets/pathways.js";
+import { randomEvents, setRandomEvents } from "./assets/randomEvents.js";
+let setLocation = "Greater Valorian Region";
+let setYear = "1987";
+
+//ui sfx
+let begin = Sound.Sfx("assets/begin.ogg");
+let select = Sound.Sfx("assets/select.ogg");
+Sound.setVolume(100);
+
+//intro
 let introAudio = Sound.Stream("assets/output.ogg");
 let intro = new Video("assets/video.m2v");
+
+//import backgrounds
+let bgSplash = new Image("assets/bg_splash.png");
 let bgBlur = new Image("assets/bg_blur.png");
+let bgInfo = new Image("assets/bg_info.png");
+let bgTitle = new Image("assets/bg_title.png");
 let overlayText = new Image("assets/bg_dim_textbox.png");
 let overlayText1 = new Image("assets/bg_dim_textbox_1.png");
 let overlayText2 = new Image("assets/bg_dim_textbox_2.png");
+
+//optimize backgrounds
+bgSplash.optimize();
+bgBlur.optimize();
+bgInfo.optimize();
+bgTitle.optimize();
+overlayText.optimize();
+overlayText1.optimize();
+overlayText2.optimize();
+
+//------------------------------------------------------------------------------------------------
 
 // GLOBAL GAME STATE
 var currentNode = null;
@@ -24,6 +49,12 @@ var metrics = {
     humanities: 5.0,
     economy: 5.0,
 };
+
+function playSFX(file) {
+    return;
+}
+
+//------------------------------------------------------------------------------------------------
 
 // MAIN DECISION PROCESSOR
 let node, waitInterval;
@@ -83,7 +114,7 @@ function processDecision(nodeId, randomEvent = false) {
         };
 
         //render texts
-        font.print(235, 85, `${metrics.economy}               ${metrics.humanities}               ${metrics.military}`);
+        font.print(235, 85, `${metrics.economy}          ${metrics.humanities}           ${metrics.military}`);
         mainText(node.text);
 
         //option 1
@@ -91,6 +122,7 @@ function processDecision(nodeId, randomEvent = false) {
             font.print(30, 297, node.option1);
             if (pad.pressed(Pads.CROSS)) {
                 waitInterval = false;
+                typewriter.done = false;
                 if (!randomEvent) processDecision(node.nextNodeA);
                 else processConsequences(nodeId, "A");
             };
@@ -100,6 +132,7 @@ function processDecision(nodeId, randomEvent = false) {
                 font.print(30, 245, node.option2);
                 if (pad.pressed(Pads.CIRCLE)) {
                     waitInterval = false;
+                    typewriter.done = false;
                     if (!randomEvent) processDecision(node.nextNodeB);
                     else processConsequences(nodeId, "B");
                 };
@@ -131,7 +164,7 @@ function mainText(text) {
         typewriter = { text, shown: "", idx: 0, done: false, last: Date.now() };
     }
 
-    if (!typewriter.done && Date.now() - typewriter.last > 20) {
+    if (!typewriter.done && Date.now() - typewriter.last > 50) {
         typewriter.idx++;
         typewriter.shown = typewriter.text.slice(0, typewriter.idx);
         typewriter.last = Date.now();
@@ -139,7 +172,7 @@ function mainText(text) {
     }
 
     const lines = typewriter.shown.match(/.{1,70}(\s|$)/g) || [typewriter.shown];
-    lines.forEach((line, i) => font.print(30, 360 + i * 25, line.trim()));
+    lines.forEach((line, i) => font.print(30, 360 + i * 22, line.trim()));
 }
 
 // trigger ending
@@ -149,9 +182,7 @@ function beginEnding(nodeId) {
 
     typewriter = { text: "", shown: "", idx: 0, done: true, last: 0 };
     if (node.sfx) {
-        for (const key in node.sfx) {
-            //playSFX(node.sfx[key]);
-        }
+        for (const key in node.sfx) playSFX(node.sfx[key]);
     }
 
     //loop ending screen
@@ -169,24 +200,125 @@ function beginEnding(nodeId) {
     }; endingLoop();
 }
 
+//------------------------------------------------------------------------------------------------
+
+//online selector
+let onlineSel = 0;
+function onlineMenu(data) {
+    pad.update();
+    larpLoad(true, `(${onlineSel + 1}/${data.length}) ` + data[onlineSel].name, data[onlineSel].desc);
+    if (pad.pressed(Pads.UP) && onlineSel > 0) onlineSel--;
+    if (pad.pressed(Pads.DOWN) && onlineSel < data.length - 1) onlineSel++;
+    if (pad.pressed(Pads.CROSS)) {
+        downloadOnline(data[onlineSel].id)
+        return;
+    };
+
+    os.setTimeout(() => onlineMenu(data), 0);
+}
+
+//fetch online content
+function loadOnline() {
+    larpLoad(true, "Please wait...", "Initializing internet connection");
+    IOP.loadModule("SMAP");
+    Network.init();
+
+    larpLoad(true, "Please wait...", "Downloading online content");
+    let r = new Request();
+    r.asyncGet("https://horangstudios.github.io/corcdn/");
+
+    while (!r.ready(2)) System.sleep(1);
+    onlineMenu(std.parseExtJSON(r.getAsyncData()));
+}
+
+//download and start online game
+function downloadOnline(id) {
+    larpLoad(true, "Please wait...", "Downloading online content");
+    let r = new Request();
+    r.asyncGet(`https://horangstudios.github.io/corcdn/content/${id}.json`);
+
+    while (!r.ready(2)) System.sleep(1);
+    let getContent = std.parseExtJSON(r.getAsyncData());
+
+    setLocation = getContent.setLocation;
+    setYear = getContent.setYear;
+    setPathway(getContent.pathways);
+    setRandomEvents(getContent.randomEvents);
+    startSeq();
+}
+
+//------------------------------------------------------------------------------------------------
+
+//title screen
+let titleSelection = 0;
+function titleScreen() {
+    Screen.clear();
+    pad.update(); //update controller input
+
+    //title image
+    bgTitle.draw(0, 0, 640, 448);
+    font.color = Color.new(255, 255, 255, (titleSelection == 0) ? 128 : 32);
+    font.print(300, 235, "PLAY");
+    font.color = Color.new(255, 255, 255, (titleSelection == 1) ? 128 : 32);
+    font.print(240, 260, "ONLINE CONTENT");
+    font.color = Color.new(255, 255, 255, 128);
+
+    if (pad.pressed(Pads.UP)) { titleSelection = 0 };
+    if (pad.pressed(Pads.DOWN)) { titleSelection = 1 };
+    if (pad.pressed(Pads.CROSS)) { (titleSelection == 0) ? startSeq() : loadOnline(); return; };
+
+    Screen.flip();
+    os.setTimeout(titleScreen, 0);
+}
+
+//game start sequence
+function startSeq() {
+    Screen.clear();
+    Screen.flip();
+    os.setTimeout(() => larpLoad(false, setYear, ""), 1000);
+    os.setTimeout(() => larpLoad(false, setYear, setLocation), 1500);
+    os.setTimeout(() => processDecision("welcome"), 4000);
+}
+
+//memory card loading screen
+function larpLoad(isBg, t1, t2) {
+    Screen.clear();
+    if (isBg) bgInfo.draw(0, 0, 640, 448);
+    font.print(30, 220, t1);
+    font.print(30, 240, t2);
+    Screen.flip();
+}
+
 //intro sequence
+let splash = 0;
 function introSeq() {
     pad.update();
-    if (intro.currentFrame != 1630 && !pad.pressed(Pads.CROSS)) {
+    if (splash <= 300) {
+        //studio splash screen
+        Screen.clear();
+        bgSplash.draw(0, 0);
+        Screen.flip();
+
+        splash++;
+        if (pad.pressed(Pads.CROSS)) { splash = 301 };
+        if (splash == 300) { introAudio.play(); intro.play(); }
+        os.setTimeout(introSeq, 0);
+    } else if ((intro && introAudio) && intro.currentFrame < 1630 && intro.playing) {
+        //intro video
         Screen.clear();
         intro.update();
         intro.draw(0, 0, 640, 448);
         Screen.flip();
+
+        if (pad.pressed(Pads.CROSS)) { intro.stop(); introAudio.pause(); };
         os.setTimeout(introSeq, 0); //next frame
     } else {
-        intro.free();
-        introAudio.free();
-        os.setTimeout(() => { processDecision("welcome"); }, 1000);
-    }
-};
+        //start game
+        if (intro) intro.free();
+        if (introAudio) introAudio.free();
 
-//play intro
-Sound.setVolume(100);
-introAudio.play();
-intro.play();
-introSeq();
+        //clear screen
+        larpLoad(true, "Please do not remove the Memory Card (8MB) (for PlayStation®2)", "while data is being loaded or saved. NOW LOADING...");
+        os.setTimeout(titleScreen, 5000);
+    }
+}; introSeq();

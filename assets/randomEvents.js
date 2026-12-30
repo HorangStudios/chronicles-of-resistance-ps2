@@ -39,3 +39,7 @@ export var randomEvents = {
         economyB: 0
     }
 };
+
+export function setRandomEvents(newValue) {
+  randomEvents = newValue;
+}
